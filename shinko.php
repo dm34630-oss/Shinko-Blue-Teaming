@@ -680,11 +680,11 @@ if ($scope === '') {
 $modules = [
     '1' => ['name' => 'Host & Network Overview',        'fn' => 'moduleHostOverview'],
     '2' => ['name' => 'Listening Sockets & PID Audit',  'fn' => 'moduleListeningPorts'],
-    '3' => ['name' => 'Outbound Connection Triage',     'fn' => null],
-    '4' => ['name' => 'Firewall Ruleset Audit',         'fn' => null],
-    '5' => ['name' => 'Auth & SSH Brute-Force Hunt',    'fn' => null],
-    '6' => ['name' => 'ARP Table & Rogue Neighbor Scan','fn' => null],
-    '7' => ['name' => 'Network Baseline Snapshot/Diff', 'fn' => null],
+    '3' => ['name' => 'Outbound Connection Triage',      'fn' => 'moduleOutboundConns'],
+    '4' => ['name' => 'Firewall Ruleset Audit',          'fn' => 'moduleFirewallAudit'],
+    '5' => ['name' => 'Auth & SSH Brute-Force Hunt',     'fn' => 'moduleAuthLogHunt'],
+    '6' => ['name' => 'ARP Table & Rogue Neighbor Scan', 'fn' => 'moduleArpNeighbors'],
+    '7' => ['name' => 'Network Baseline Snapshot/Diff',  'fn' => 'moduleBaselineDiff'],
 ];
 
 while (true) {
