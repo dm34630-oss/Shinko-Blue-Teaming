@@ -47,3 +47,7 @@ php -l shinko.php
 sudo ./shinko.php
 
 Running with sudo allows access to all of the tool's capabilities.
+
+# AI Disclosure
+
+This application was not vibe-coded, but was AI assisted, mainly for bugfixes and optimization purposes. This was made with the both the use of Gemini 3.8 Flash and Gemini 4 Hydrogen. Copilot was briefly used to write the commit notes.
