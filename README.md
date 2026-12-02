@@ -32,7 +32,6 @@ sudo apt update && sudo apt install -y php-cli iproute2
 
 > Create the directory and save shinko.php
 
-```bash
 mkdir -p ~/projects/shinko && cd ~/projects/shinko
 nano shinko.php
 
@@ -40,12 +39,10 @@ Paste the script in the editor and save
 
 > Make the script executable
 
-```bash
 chmod +x shinko.php
 
 > Check the syntax and run the application
 
-```bash
 php -l shinko.php
 sudo ./shinko.php
 
