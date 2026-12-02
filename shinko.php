@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
 
 const SHINKO_VERSION = '0.1.0';
 const SHINKO_DATA_DIR = __DIR__ . '/data';
+const SHINKO_BASELINE_FILE = SHINKO_DATA_DIR . '/baseline.json';
 
 // ANSI Color Palette
 $C_RESET  = "\033[0m";
@@ -48,6 +49,58 @@ function pauseForMenu(): void
 }
 
 function runSystemCmd(string $cmd): array
+    function commandExists(string $binary): bool
+{
+    $safeBin = preg_replace('/[^a-zA-Z0-9_-]/', '', $binary);
+    if ($safeBin === '') {
+        return false;
+    }
+    $res = runSystemCmd("command -v {$safeBin}");
+    return $res['code'] === 0 && $res['out'] !== '';
+}
+
+function splitHostPort(string $endpoint): array
+{
+    $endpoint = trim($endpoint);
+    if (preg_match('/^\[(.+)\]:(\d+)$/', $endpoint, $m)) {
+        return [$m[1], (int)$m[2]];
+    }
+    $lastColon = strrpos($endpoint, ':');
+    if ($lastColon !== false) {
+        $host = substr($endpoint, 0, $lastColon);
+        $port = (int)substr($endpoint, $lastColon + 1);
+        return [$host, $port];
+    }
+    return [$endpoint, 0];
+}
+
+function isPrivateOrLoopbackIp(string $ip): bool
+{
+    $cleanIp = trim($ip, '[]');
+    if ($cleanIp === 'localhost' || $cleanIp === '127.0.0.1' || $cleanIp === '::1') {
+        return true;
+    }
+    if (filter_var($cleanIp, FILTER_VALIDATE_IP)) {
+        $isPublic = filter_var(
+            $cleanIp,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        );
+        return $isPublic === false;
+    }
+    return false;
+}
+
+function cleanSsProcess(string $procRaw): string
+{
+    if ($procRaw === '') {
+        return isRoot() ? 'kernel/unknown' : 'hidden (needs sudo)';
+    }
+    if (preg_match('/\(\("([^"]+)",pid=(\d+)/', $procRaw, $pm)) {
+        return "{$pm[1]} (pid={$pm[2]})";
+    }
+    return $procRaw;
+}
 {
     $descriptors = [
         1 => ['pipe', 'w'],
@@ -191,7 +244,426 @@ function moduleListeningPorts(): void
         );
     }
 }
+function moduleOutboundConns(): void
+{
+    global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
 
+    $ssRes = runSystemCmd('ss -tnpH state established');
+    if ($ssRes['code'] !== 0) {
+        echo "{$C_RED}[!] Failed to query established connections: {$ssRes['err']}{$C_RESET}\n";
+        return;
+    }
+
+    $lines = array_filter(explode("\n", $ssRes['out']));
+    if (empty($lines)) {
+        echo "{$C_MUTED}No active established TCP connections found.{$C_RESET}\n";
+        return;
+    }
+
+    $remoteCounts = [];
+    $rows = [];
+
+    foreach ($lines as $line) {
+        $cols = preg_split('/\s+/', trim($line));
+        if (count($cols) < 5) {
+            continue;
+        }
+        $local  = $cols[3];
+        $peer   = $cols[4];
+        $proc   = cleanSsProcess($cols[6] ?? '');
+        [$peerIp, $peerPort] = splitHostPort($peer);
+        $cleanIp = trim($peerIp, '[]');
+        $isPrivate = isPrivateOrLoopbackIp($cleanIp);
+
+        if (!$isPrivate && $cleanIp !== '') {
+            $remoteCounts[$cleanIp] = ($remoteCounts[$cleanIp] ?? 0) + 1;
+        }
+
+        $rows[] = [
+            'local'     => $local,
+            'peer'      => $peer,
+            'clean_ip'  => $cleanIp,
+            'port'      => $peerPort,
+            'private'   => $isPrivate,
+            'process'   => $proc,
+        ];
+    }
+
+    echo "{$C_BOLD}{$C_TERRA}[Active Established TCP Connections]{$C_RESET}\n";
+    printf(
+        "{$C_BOLD}%-24s %-24s %-9s %-22s %s{$C_RESET}\n",
+        'LOCAL',
+        'REMOTE',
+        'SCOPE',
+        'PROCESS',
+        'PTR / RDNS'
+    );
+    echo str_repeat('─', 96) . "\n";
+
+    $shown = 0;
+    foreach ($rows as $r) {
+        if ($shown >= 35) {
+            echo "{$C_MUTED}... showing first 35 connections (" . count($rows) . " total){$C_RESET}\n";
+            break;
+        }
+        $shown++;
+
+        $scopeTag = $r['private'] ? 'LAN/LOOP' : 'EXTERNAL';
+        $color    = $r['private'] ? $C_GREEN : $C_TERRA;
+        if (!$r['private'] && ($remoteCounts[$r['clean_ip']] ?? 0) >= 8) {
+            $color = $C_RED;
+            $scopeTag = 'HIGH-CNT';
+        }
+
+        $ptr = '-';
+        if (!$r['private'] && filter_var($r['clean_ip'], FILTER_VALIDATE_IP)) {
+            $resolved = @gethostbyaddr($r['clean_ip']);
+            if ($resolved && $resolved !== $r['clean_ip']) {
+                $ptr = $resolved;
+            }
+        }
+
+        printf(
+            "{$color}%-24s %-24s %-9s %-22s %s{$C_RESET}\n",
+            substr($r['local'], 0, 24),
+            substr($r['peer'], 0, 24),
+            $scopeTag,
+            substr($r['process'], 0, 22),
+            $ptr
+        );
+    }
+
+    arsort($remoteCounts);
+    $topExternal = array_slice($remoteCounts, 0, 5, true);
+    if (!empty($topExternal)) {
+        echo "\n{$C_BOLD}{$C_TERRA}[Top External Remote IPs]{$C_RESET}\n";
+        foreach ($topExternal as $ip => $cnt) {
+            $flag = $cnt >= 8 ? $C_RED : $C_GREEN;
+            echo "  {$flag}{$ip}{$C_RESET} -> {$cnt} active socket(s)\n";
+        }
+    }
+}
+
+function moduleFirewallAudit(): void
+{
+    global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
+
+    $foundAny = false;
+
+    if (commandExists('ufw')) {
+        $foundAny = true;
+        echo "{$C_BOLD}{$C_TERRA}[UFW Status]{$C_RESET}\n";
+        $ufw = runSystemCmd('ufw status verbose');
+        if ($ufw['code'] === 0 && $ufw['out'] !== '') {
+            $color = str_contains($ufw['out'], 'Status: active') ? $C_GREEN : $C_RED;
+            echo "{$color}" . substr($ufw['out'], 0, 1400) . "{$C_RESET}\n\n";
+        } else {
+            echo "{$C_TERRA}" . ($ufw['err'] ?: 'Unable to read UFW status (try sudo).') . "{$C_RESET}\n\n";
+        }
+    }
+
+    if (commandExists('nft')) {
+        $foundAny = true;
+        echo "{$C_BOLD}{$C_TERRA}[nftables Ruleset Summary]{$C_RESET}\n";
+        $nft = runSystemCmd('nft list ruleset');
+        if ($nft['code'] === 0) {
+            if ($nft['out'] === '') {
+                echo "{$C_RED}[!] nftables is installed but ruleset is empty.{$C_RESET}\n\n";
+            } else {
+                $lines = explode("\n", $nft['out']);
+                $preview = implode("\n", array_slice($lines, 0, 45));
+                echo "{$C_GREEN}{$preview}{$C_RESET}\n";
+                if (count($lines) > 45) {
+                    echo "{$C_MUTED}... (" . count($lines) . " total lines in nft ruleset){$C_RESET}\n";
+                }
+                echo "\n";
+            }
+        } else {
+            echo "{$C_TERRA}" . ($nft['err'] ?: 'Unable to list nftables ruleset (try sudo).') . "{$C_RESET}\n\n";
+        }
+    }
+
+    if (commandExists('iptables')) {
+        $foundAny = true;
+        echo "{$C_BOLD}{$C_TERRA}[iptables Filter Rules (-S)]{$C_RESET}\n";
+        $ipt = runSystemCmd('iptables -S');
+        if ($ipt['code'] === 0 && $ipt['out'] !== '') {
+            foreach (explode("\n", $ipt['out']) as $line) {
+                $color = str_contains($line, 'ACCEPT') && (str_contains($line, '0.0.0.0/0') || str_contains($line, '-P INPUT ACCEPT'))
+                    ? $C_TERRA
+                    : $C_GREEN;
+                echo "  {$color}{$line}{$C_RESET}\n";
+            }
+            echo "\n";
+        } else {
+            echo "{$C_TERRA}" . ($ipt['err'] ?: 'Unable to read iptables rules (try sudo).') . "{$C_RESET}\n\n";
+        }
+    }
+
+    if (!$foundAny) {
+        echo "{$C_RED}[!] No standard firewall CLI (ufw, nft, iptables) detected.{$C_RESET}\n";
+    }
+}
+
+function moduleAuthLogHunt(): void
+{
+    global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
+
+    $logFile = null;
+    foreach (['/var/log/auth.log', '/var/log/secure'] as $candidate) {
+        if (is_readable($candidate)) {
+            $logFile = $candidate;
+            break;
+        }
+    }
+
+    $rawLines = [];
+    $sourceLabel = '';
+
+    if ($logFile !== null) {
+        $sourceLabel = $logFile;
+        $tailRes = runSystemCmd("tail -n 500 " . escapeshellarg($logFile));
+        if ($tailRes['code'] === 0 && $tailRes['out'] !== '') {
+            $rawLines = explode("\n", $tailRes['out']);
+        }
+    } elseif (commandExists('journalctl')) {
+        $sourceLabel = 'journalctl -u ssh -u sshd -n 300';
+        $jRes = runSystemCmd('journalctl -u ssh -u sshd -n 300 --no-pager');
+        if ($jRes['code'] === 0 && $jRes['out'] !== '') {
+            $rawLines = explode("\n", $jRes['out']);
+        }
+    }
+
+    if ($sourceLabel === '') {
+        echo "{$C_RED}[!] No readable auth log found (/var/log/auth.log, /var/log/secure) or journalctl unavailable (try sudo).{$C_RESET}\n";
+        return;
+    }
+
+    echo "{$C_BOLD}Log Source:{$C_RESET} {$sourceLabel}\n\n";
+
+    $failPattern = '/(Failed password|Invalid user|authentication failure|Connection closed by authenticating user|maximum authentication attempts)/i';
+    $failedLines = [];
+    $ipCounts = [];
+
+    foreach ($rawLines as $line) {
+        if (!preg_match($failPattern, $line)) {
+            continue;
+        }
+        $failedLines[] = $line;
+        if (preg_match('/\b(\d{1,3}(?:\.\d{1,3}){3})\b/', $line, $m)) {
+            $ip = $m[1];
+            $ipCounts[$ip] = ($ipCounts[$ip] ?? 0) + 1;
+        }
+    }
+
+    $totalFailures = count($failedLines);
+    $statusColor = $totalFailures === 0 ? $C_GREEN : ($totalFailures >= 15 ? $C_RED : $C_TERRA);
+    echo "{$C_BOLD}Failed Auth / SSH Events (recent window):{$C_RESET} {$statusColor}{$totalFailures}{$C_RESET}\n\n";
+
+    if (!empty($ipCounts)) {
+        arsort($ipCounts);
+        echo "{$C_BOLD}{$C_TERRA}[Top Source IPs in Failed Auth Events]{$C_RESET}\n";
+        foreach (array_slice($ipCounts, 0, 10, true) as $ip => $count) {
+            $rowColor = $count >= 10 ? $C_RED : $C_TERRA;
+            echo "  {$rowColor}{$ip}: {$count} attempt(s){$C_RESET}\n";
+        }
+        echo "\n";
+    }
+
+    if (!empty($failedLines)) {
+        echo "{$C_BOLD}{$C_TERRA}[Most Recent Failed Entries]{$C_RESET}\n";
+        foreach (array_slice($failedLines, -8) as $entry) {
+            echo "  {$C_MUTED}" . substr($entry, 0, 120) . "{$C_RESET}\n";
+        }
+    } else {
+        echo "{$C_GREEN}No recent failed SSH or authentication entries detected.{$C_RESET}\n";
+    }
+}
+
+function moduleArpNeighbors(string $scope): void
+{
+    global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
+
+    $neighRes = runSystemCmd('ip neigh show');
+    if ($neighRes['code'] !== 0) {
+        echo "{$C_RED}[!] Failed to query neighbor table: {$neighRes['err']}{$C_RESET}\n";
+        return;
+    }
+
+    $lines = array_filter(explode("\n", $neighRes['out']));
+    if (empty($lines)) {
+        echo "{$C_MUTED}Neighbor table is currently empty.{$C_RESET}\n";
+        return;
+    }
+
+    $macToIps = [];
+    $parsed = [];
+
+    foreach ($lines as $line) {
+        $cols = preg_split('/\s+/', trim($line));
+        $ip   = $cols[0] ?? '';
+        $dev  = '';
+        $lladdr = 'none';
+        $state  = $cols[count($cols) - 1] ?? 'UNKNOWN';
+
+        for ($i = 1; $i < count($cols); $i++) {
+            if ($cols[$i] === 'dev' && isset($cols[$i + 1])) {
+                $dev = $cols[$i + 1];
+            } elseif ($cols[$i] === 'lladdr' && isset($cols[$i + 1])) {
+                $lladdr = strtolower($cols[$i + 1]);
+            }
+        }
+
+        if ($scope !== 'ALL' && $dev !== $scope) {
+            continue;
+        }
+
+        if ($lladdr !== 'none') {
+            $macToIps[$lladdr][] = $ip;
+        }
+
+        $parsed[] = [
+            'ip'     => $ip,
+            'dev'    => $dev,
+            'mac'    => $lladdr,
+            'state'  => strtoupper($state),
+        ];
+    }
+
+    $sharedMacs = [];
+    foreach ($macToIps as $mac => $ips) {
+        $uniqueIps = array_unique($ips);
+        if (count($uniqueIps) > 1) {
+            $sharedMacs[$mac] = $uniqueIps;
+        }
+    }
+
+    printf(
+        "{$C_BOLD}%-18s %-10s %-19s %s{$C_RESET}\n",
+        'IP ADDRESS',
+        'IFACE',
+        'MAC ADDRESS',
+        'STATE'
+    );
+    echo str_repeat('─', 64) . "\n";
+
+    foreach ($parsed as $entry) {
+        $isDupMac = isset($sharedMacs[$entry['mac']]);
+        $isBadState = in_array($entry['state'], ['FAILED', 'INCOMPLETE'], true);
+
+        $color = $C_GREEN;
+        if ($isDupMac || $isBadState) {
+            $color = $C_RED;
+        } elseif ($entry['state'] === 'STALE') {
+            $color = $C_TERRA;
+        }
+
+        $stateLabel = $isDupMac ? "{$entry['state']} (MULTI-IP MAC!)" : $entry['state'];
+
+        printf(
+            "{$color}%-18s %-10s %-19s %s{$C_RESET}\n",
+            $entry['ip'],
+            $entry['dev'],
+            $entry['mac'],
+            $stateLabel
+        );
+    }
+}
+
+function collectSystemSnapshot(): array
+{
+    $interfaces = array_values(array_filter(explode("\n", runSystemCmd('ip -brief addr')['out'])));
+    $routes     = array_values(array_filter(explode("\n", runSystemCmd('ip route show')['out'])));
+    $neighbors  = array_values(array_filter(explode("\n", runSystemCmd('ip neigh show')['out'])));
+    $listeners  = array_values(array_filter(explode("\n", runSystemCmd('ss -tulnH')['out'])));
+
+    sort($interfaces);
+    sort($routes);
+    sort($neighbors);
+    sort($listeners);
+
+    return [
+        'created_at' => date('c'),
+        'hostname'   => gethostname() ?: 'unknown',
+        'interfaces' => $interfaces,
+        'routes'     => $routes,
+        'neighbors'  => $neighbors,
+        'listeners'  => $listeners,
+    ];
+}
+
+function printSectionDiff(string $label, array $oldItems, array $newItems): bool
+{
+    global $C_BOLD, $C_TERRA, $C_RED, $C_GREEN, $C_RESET;
+
+    $added   = array_values(array_diff($newItems, $oldItems));
+    $removed = array_values(array_diff($oldItems, $newItems));
+
+    if (empty($added) && empty($removed)) {
+        return false;
+    }
+
+    echo "{$C_BOLD}{$C_TERRA}[{$label} Changes]{$C_RESET}\n";
+    foreach ($added as $item) {
+        echo "  {$C_GREEN}+ {$item}{$C_RESET}\n";
+    }
+    foreach ($removed as $item) {
+        echo "  {$C_RED}- {$item}{$C_RESET}\n";
+    }
+    echo "\n";
+    return true;
+}
+
+function moduleBaselineDiff(): void
+{
+    global $C_BOLD, $C_TERRA, $C_GREEN, $C_MUTED, $C_RED, $C_RESET;
+
+    echo "  {$C_BOLD}[1]{$C_RESET} Save / Overwrite Network Baseline\n";
+    echo "  {$C_BOLD}[2]{$C_RESET} Compare Current State Against Baseline\n\n";
+    $sub = promptInput('baseline 1/2');
+
+    if ($sub === '1') {
+        $snap = collectSystemSnapshot();
+        $json = json_encode($snap, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($json === false || file_put_contents(SHINKO_BASELINE_FILE, $json . "\n") === false) {
+            echo "{$C_RED}[!] Failed to write baseline file to " . SHINKO_BASELINE_FILE . "{$C_RESET}\n";
+            return;
+        }
+        echo "{$C_GREEN}[+] Baseline saved to " . SHINKO_BASELINE_FILE . " ({$snap['created_at']}).{$C_RESET}\n";
+        return;
+    }
+
+    if ($sub === '2') {
+        if (!is_readable(SHINKO_BASELINE_FILE)) {
+            echo "{$C_TERRA}[!] No baseline found yet. Choose option [1] first to save a baseline.{$C_RESET}\n";
+            return;
+        }
+
+        $old = json_decode((string)file_get_contents(SHINKO_BASELINE_FILE), true);
+        if (!is_array($old)) {
+            echo "{$C_RED}[!] Existing baseline file is corrupted or unreadable.{$C_RESET}\n";
+            return;
+        }
+
+        $current = collectSystemSnapshot();
+        echo "{$C_BOLD}Baseline Taken:{$C_RESET} " . ($old['created_at'] ?? 'unknown') . "\n";
+        echo "{$C_BOLD}Current Time  :{$C_RESET} {$current['created_at']}\n\n";
+
+        $hasChanges = false;
+        foreach (['interfaces' => 'Interfaces', 'routes' => 'Routes', 'neighbors' => 'ARP Neighbors', 'listeners' => 'Listening Sockets'] as $key => $title) {
+            if (printSectionDiff($title, $old[$key] ?? [], $current[$key] ?? [])) {
+                $hasChanges = true;
+            }
+        }
+
+        if (!$hasChanges) {
+            echo "{$C_GREEN}[OK] No drift detected across interfaces, routes, neighbors, or listening sockets.{$C_RESET}\n";
+        }
+        return;
+    }
+
+    echo "{$C_MUTED}Cancelled.{$C_RESET}\n";
+}
 if (!is_dir(SHINKO_DATA_DIR)) {
     mkdir(SHINKO_DATA_DIR, 0750, true);
 }
