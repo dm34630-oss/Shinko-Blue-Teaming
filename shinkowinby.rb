@@ -11,7 +11,7 @@ require 'shellwords'
 require 'time'
 require 'timeout'
 
-SHINKO_VERSION = '0.2.1'
+SHINKO_VERSION = '0.1.1+r'
 SHINKO_DATA_DIR = File.join(__dir__, 'data')
 SHINKO_BASELINE_FILE = File.join(SHINKO_DATA_DIR, 'baseline.json')
 
