@@ -181,8 +181,8 @@ def print_banner(target_iface)
   puts "#{C_BOLD}#{C_PURPLE}"
   puts '   _____ __    _       __        '
   puts '  / ___// /_  (_)___  / /______  '
-  puts '  \__ \/ __ \/ / __ \/ //_/ __ \ '
-  puts ' ___/ / / / / / / / / ,< / /_/ / '
+  puts '  \__ \/ __ \/ / __ \/ //|_/ __ \ '
+  puts ' ___/ / / / / / / / / ,_< / /_/ / '
   puts "/____/_/ /_/_/_/ /_/_/|_|\\____/  #{C_TERRA}[シンコウ v#{SHINKO_VERSION}]#{C_RESET}"
   puts "#{C_MUTED}Blue Team Host & Network Defense Toolkit#{C_RESET}"
   puts '─' * 56
