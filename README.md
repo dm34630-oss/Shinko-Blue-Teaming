@@ -52,7 +52,7 @@ chmod +x shinko.php
 php -l shinko.php
 sudo ./shinko.php
 
-Running with sudo allows access to all of the tool's capabilities.
+Running with sudo allows access to all of the commands.
 
 > In order to run the Ruby version
 
