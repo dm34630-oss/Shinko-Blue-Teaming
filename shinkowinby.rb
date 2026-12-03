@@ -7,8 +7,11 @@ require 'resolv'
 require 'socket'
 require 'fileutils'
 require 'ipaddr'
+require 'shellwords'
+require 'time'
+require 'timeout'
 
-SHINKO_VERSION = '0.2.0'
+SHINKO_VERSION = '0.2.1'
 SHINKO_DATA_DIR = File.join(__dir__, 'data')
 SHINKO_BASELINE_FILE = File.join(SHINKO_DATA_DIR, 'baseline.json')
 
@@ -67,7 +70,7 @@ def split_host_port(endpoint)
   idx = ep.rindex(':')
   if idx
     host = ep[0...idx]
-    port = ep[(idx + 1)..].to_i
+    port = ep[(idx + 1)..-1].to_i
     return [host, port]
   end
 
@@ -97,6 +100,12 @@ def clean_ss_process(proc_raw)
   end
 
   raw
+end
+
+def matches_interface_scope?(line, scope)
+  return true if scope == 'ALL'
+
+  line.strip.match?(/\A#{Regexp.escape(scope)}(\s|\z)/)
 end
 
 def print_banner(target_iface)
@@ -134,7 +143,7 @@ def module_host_overview(scope)
   if ip_res[:code].zero? && !ip_res[:out].empty?
     ip_res[:out].each_line do |raw_line|
       line = raw_line.strip
-      next if scope != 'ALL' && !line.start_with?("#{scope} ")
+      next unless matches_interface_scope?(line, scope)
 
       color = line.include?('UP') ? C_GREEN : C_MUTED
       puts "  #{color}#{line}#{C_RESET}"
@@ -251,10 +260,12 @@ def module_outbound_conns(_scope)
     ptr = '-'
     unless r[:private]
       begin
-        resolved = Resolv.getname(r[:clean_ip])
-        ptr = resolved if resolved && resolved != r[:clean_ip]
-      rescue Resolv::ResolvError
-        # Keep '-' if no PTR record
+        Timeout.timeout(1.5) do
+          resolved = Resolv.getname(r[:clean_ip])
+          ptr = resolved if resolved && resolved != r[:clean_ip]
+        end
+      rescue Resolv::ResolvError, Timeout::Error
+        # Keep '-' on lookup miss or timeout
       end
     end
 
@@ -520,10 +531,6 @@ def module_baseline_diff(_scope)
     puts "#{C_MUTED}Cancelled.#{C_RESET}"
   end
 end
-
-# Note: Shellwords is part of Ruby's standard library; require it for module_auth_log_hunt
-require 'shellwords'
-require 'time'
 
 FileUtils.mkdir_p(SHINKO_DATA_DIR, mode: 0o750)
 
