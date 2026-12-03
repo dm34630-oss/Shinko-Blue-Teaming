@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-const SHINKO_VERSION = '0.2.1';
+const SHINKO_VERSION = '0.1.1';
 const SHINKO_DATA_DIR = __DIR__ . '/data';
 const SHINKO_BASELINE_FILE = SHINKO_DATA_DIR . '/baseline.json';
 
