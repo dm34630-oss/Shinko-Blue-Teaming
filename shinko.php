@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-const SHINKO_VERSION = '0.1.0';
+const SHINKO_VERSION = '0.2.1';
 const SHINKO_DATA_DIR = __DIR__ . '/data';
 const SHINKO_BASELINE_FILE = SHINKO_DATA_DIR . '/baseline.json';
 
@@ -49,7 +49,30 @@ function pauseForMenu(): void
 }
 
 function runSystemCmd(string $cmd): array
-    function commandExists(string $binary): bool
+{
+    $descriptors = [
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+    $process = proc_open($cmd, $descriptors, $pipes);
+    if (!is_resource($process)) {
+        return ['code' => 1, 'out' => '', 'err' => 'Failed to spawn process'];
+    }
+
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($process);
+
+    return [
+        'code' => $code,
+        'out'  => trim((string)$stdout),
+        'err'  => trim((string)$stderr),
+    ];
+}
+
+function commandExists(string $binary): bool
 {
     $safeBin = preg_replace('/[^a-zA-Z0-9_-]/', '', $binary);
     if ($safeBin === '') {
@@ -101,27 +124,13 @@ function cleanSsProcess(string $procRaw): string
     }
     return $procRaw;
 }
+
+function matchesInterfaceScope(string $line, string $scope): bool
 {
-    $descriptors = [
-        1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
-    ];
-    $process = proc_open($cmd, $descriptors, $pipes);
-    if (!is_resource($process)) {
-        return ['code' => 1, 'out' => '', 'err' => 'Failed to spawn process'];
+    if ($scope === 'ALL') {
+        return true;
     }
-
-    $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    $code = proc_close($process);
-
-    return [
-        'code' => $code,
-        'out'  => trim((string)$stdout),
-        'err'  => trim((string)$stderr),
-    ];
+    return (bool)preg_match('/^' . preg_quote($scope, '/') . '(\s|$)/', trim($line));
 }
 
 function printBanner(string $targetIface): void
@@ -161,7 +170,7 @@ function moduleHostOverview(string $scope): void
     $ipRes = runSystemCmd('ip -brief addr');
     if ($ipRes['code'] === 0 && $ipRes['out'] !== '') {
         foreach (explode("\n", $ipRes['out']) as $line) {
-            if ($scope !== 'ALL' && !str_starts_with($line, $scope . ' ')) {
+            if (!matchesInterfaceScope($line, $scope)) {
                 continue;
             }
             $color = str_contains($line, 'UP') ? $C_GREEN : $C_MUTED;
@@ -176,7 +185,7 @@ function moduleHostOverview(string $scope): void
     echo "  " . ($routeRes['out'] ?: "{$C_MUTED}No default route found{$C_RESET}") . "\n";
 }
 
-function moduleListeningPorts(): void
+function moduleListeningPorts(string $scope = 'ALL'): void
 {
     global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_WHITE, $C_RESET;
 
@@ -206,7 +215,7 @@ function moduleListeningPorts(): void
 
         $proto   = strtoupper($cols[0]);
         $local   = $cols[4];
-        $procRaw = $cols[6] ?? (isRoot() ? 'kernel/unknown' : 'hidden (needs sudo)');
+        $procRaw = $cols[6] ?? '';
 
         $port = 0;
         if (preg_match('/:(\d+)$/', $local, $m)) {
@@ -230,10 +239,7 @@ function moduleListeningPorts(): void
             $rowColor = $C_GREEN;
         }
 
-        $procClean = $procRaw;
-        if (preg_match('/\(\("([^"]+)",pid=(\d+)/', $procRaw, $pm)) {
-            $procClean = "{$pm[1]} (pid={$pm[2]})";
-        }
+        $procClean = cleanSsProcess($procRaw);
 
         printf(
             "{$rowColor}%-6s %-26s %-10s %s{$C_RESET}\n",
@@ -244,7 +250,8 @@ function moduleListeningPorts(): void
         );
     }
 }
-function moduleOutboundConns(): void
+
+function moduleOutboundConns(string $scope = 'ALL'): void
 {
     global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
 
@@ -344,7 +351,7 @@ function moduleOutboundConns(): void
     }
 }
 
-function moduleFirewallAudit(): void
+function moduleFirewallAudit(string $scope = 'ALL'): void
 {
     global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
 
@@ -405,7 +412,7 @@ function moduleFirewallAudit(): void
     }
 }
 
-function moduleAuthLogHunt(): void
+function moduleAuthLogHunt(string $scope = 'ALL'): void
 {
     global $C_BOLD, $C_RED, $C_TERRA, $C_GREEN, $C_MUTED, $C_RESET;
 
@@ -614,7 +621,7 @@ function printSectionDiff(string $label, array $oldItems, array $newItems): bool
     return true;
 }
 
-function moduleBaselineDiff(): void
+function moduleBaselineDiff(string $scope = 'ALL'): void
 {
     global $C_BOLD, $C_TERRA, $C_GREEN, $C_MUTED, $C_RED, $C_RESET;
 
@@ -664,6 +671,7 @@ function moduleBaselineDiff(): void
 
     echo "{$C_MUTED}Cancelled.{$C_RESET}\n";
 }
+
 if (!is_dir(SHINKO_DATA_DIR)) {
     mkdir(SHINKO_DATA_DIR, 0750, true);
 }
@@ -678,8 +686,8 @@ if ($scope === '') {
 }
 
 $modules = [
-    '1' => ['name' => 'Host & Network Overview',        'fn' => 'moduleHostOverview'],
-    '2' => ['name' => 'Listening Sockets & PID Audit',  'fn' => 'moduleListeningPorts'],
+    '1' => ['name' => 'Host & Network Overview',         'fn' => 'moduleHostOverview'],
+    '2' => ['name' => 'Listening Sockets & PID Audit',   'fn' => 'moduleListeningPorts'],
     '3' => ['name' => 'Outbound Connection Triage',      'fn' => 'moduleOutboundConns'],
     '4' => ['name' => 'Firewall Ruleset Audit',          'fn' => 'moduleFirewallAudit'],
     '5' => ['name' => 'Auth & SSH Brute-Force Hunt',     'fn' => 'moduleAuthLogHunt'],
