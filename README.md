@@ -28,6 +28,9 @@ Shinko is an open-source, menu-driven Linux blue team toolkit built in PHP CLI f
 
 > Saves a JSON baseline of interfaces, routes, ARP neighbors, and listening sockets to data/baseline.json, then diffs current system state against that baseline.
 
+# Tree-Sitter Queries
+Shinko stays zero-dependency for its core CLI checks, but you can optionally use Tree-sitter queries (queries/*.scm) to statically inspect shell scripts in your repository or host environment for risky patterns such as sudo, eval, or chmod 777. You can view the sample query in queries/audit-shell.scm.
+
 # Installation
 
 ```bash
@@ -59,3 +62,17 @@ ruby -c shinkowinby.rb    #syntax check (similar to PHP -l)
 sudo ./shinkowinby.rb
 
 > If you want to run the two new experimental files, repeat these same steps, but keep the difference in file names on your mind.
+
+> In order to run the Tree-Sitter Query, follow the commands in "bash-commands.sh"
+
+> Verify Tree-sitter is installed
+
+tree-sitter --version
+
+> Run the query against a shell script
+
+tree-sitter query queries/audit-shell.scm path/to/script.sh
+
+> Scan all of the .sh files at once
+
+find . -maxdepth 2 -name '*.sh' -exec tree-sitter query queries/audit-shell.scm {} +
