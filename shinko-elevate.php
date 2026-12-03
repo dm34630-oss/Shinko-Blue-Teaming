@@ -232,10 +232,10 @@ function printBanner(string $targetIface): void
     $priv = getPrivilegeStatusLabel();
 
     echo "{$C_BOLD}{$C_PURPLE}";
-    echo "   _____ __    _       __        \n";
+    echo "   _____ __           __        \n";
     echo "  / ___// /_  (_)___  / /______  \n";
     echo "  \\__ \\/ __ \\/ / __ \\/ //_/ __ \\ \n";
-    echo " ___/ / / / / / / / / ,< / /_/ / \n";
+    echo " ___/ / / / / / / / / ,_<| / /_/ / \n";
     echo "/____/_/ /_/_/_/ /_/_/|_|\\____/  {$C_TERRA}[シンコウ v" . SHINKO_VERSION . "]{$C_RESET}\n";
     echo "{$C_MUTED}Blue Team Host & Network Defense Toolkit{$C_RESET}\n";
     echo str_repeat('─', 56) . "\n";
