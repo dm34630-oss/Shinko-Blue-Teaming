@@ -50,3 +50,11 @@ php -l shinko.php
 sudo ./shinko.php
 
 Running with sudo allows access to all of the tool's capabilities.
+
+> In order to run the Ruby version
+
+```ruby
+ruby -v
+chmod +x shinkowinby.rb
+ruby -c shinkowinby.rb    #syntax check (similar to PHP -l)
+sudo ./shinkowinby.rb
