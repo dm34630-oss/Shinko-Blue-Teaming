@@ -57,3 +57,5 @@ ruby -v
 chmod +x shinkowinby.rb
 ruby -c shinkowinby.rb    #syntax check (similar to PHP -l)
 sudo ./shinkowinby.rb
+
+> If you want to run the two new experimental files, repeat these same steps, but keep the difference in file names on your mind.
