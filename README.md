@@ -6,7 +6,7 @@
 Shinko is an independent open-source, free to use and resell project and is not affiliated with, endorsed by, or associated with Cygames, Inc. or the owners of the racehorse Shinko Windy.
 
 # AI Disclosure
-This application was not vibe-coded, but was AI assisted, mainly for bugfixes and optimization purposes. This was made with the both the use of Gemini 3.8 Flash and Gemini 4 Hydrogen. Copilot was briefly used to write the commit notes.
+This application was not vibe-coded, but was AI assisted, mainly for bugfixes and optimization purposes. This was made with the use of Gemini 3.8 Flash and Gemini 4 Hydrogen. Copilot was briefly used to write the commit notes.
 
 # Intro
 Shinko is an open-source, menu-driven Linux blue team toolkit built in PHP CLI for rapid host and network defense triage. Inspired by the interactive simplicity of RED_HAWK by Tuhinshubhra, it gives system admins and defenders fast visibility into local interfaces, active sockets, firewall rules, authentication logs, and network baselines without external dependencies.
