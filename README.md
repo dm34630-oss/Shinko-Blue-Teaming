@@ -32,6 +32,16 @@ Shinko is an open-source, menu-driven Linux blue team toolkit built in PHP CLI f
 Shinko stays zero-dependency for its core CLI checks, but you can optionally use Tree-sitter queries (queries/*.scm) to statically inspect shell scripts in your repository or host environment for risky patterns such as sudo, eval, or chmod 777. You can view the sample query in queries/audit-shell.scm.
 
 # Installation
+The most simple installation is as follows
+
+If you have a Kali VM or a device that already has Kali
+git clone https://github.com/dm34630-oss/Shinko-Blue-Teaming
+
+cd Shinko-Blue-Teaming
+
+php shinko-elevate.php (for the newest experimental version)
+
+If you want to install it manually, follow the instructions below. 
 
 ```bash
 sudo apt update && sudo apt install -y php-cli iproute2
